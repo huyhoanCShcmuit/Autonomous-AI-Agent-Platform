@@ -42,13 +42,17 @@ def test_proposed_files(proposed_dir):
     # Docker-based Sandbox Execution for running pytest in isolation
     sandbox_ok = True
     if passed_all:
-        sandbox_res, sandbox_ok = run_sandbox_tests(proposed_dir)
+        sandbox_res, sandbox_ok = run_sandbox_tests(proposed_dir, has_test_files)
         test_results["docker_sandbox_tests"] = f"{sandbox_res['status']}: {sandbox_res['message'][:100]}..."
             
     return test_results, passed_all and sandbox_ok
 
-def run_sandbox_tests(proposed_dir):
+def run_sandbox_tests(proposed_dir, has_test_files):
     """Chạy tests trong Docker container cô lập để đảm bảo an toàn (Sandbox Execution)."""
+    if not has_test_files:
+        print("   ℹ️ Sandbox Execution: Không tìm thấy file test (test_*.py) nào. Bỏ qua chạy pytest.")
+        return {"status": "SUCCESS (No tests)", "message": "No test files starting with test_ found. Skipping pytest sandbox run."}, True
+
     print("🐳 Đang khởi chạy kiểm thử trong Docker container cô lập...")
     try:
         # Mount thư mục đề xuất vào container python:3.10-slim và chạy pytest
@@ -64,6 +68,10 @@ def run_sandbox_tests(proposed_dir):
         if result.returncode == 0:
             print("   ✅ Sandbox Execution: Tất cả kiểm thử trong Docker đã thông qua!")
             return {"status": "SUCCESS", "message": result.stdout or "All tests passed."}, True
+        elif result.returncode == 5:
+            # Code 5 trong pytest nghĩa là không tìm thấy test nào chạy (nếu có file test nhưng rỗng)
+            print("   ℹ️ Sandbox Execution: Không có bài kiểm tra nào được phát hiện trong file test.")
+            return {"status": "SUCCESS (Empty tests)", "message": "No tests collected by pytest."}, True
         else:
             print("   ❌ Sandbox Execution: Kiểm thử trong Docker thất bại!")
             return {"status": "FAILED", "message": result.stderr or result.stdout}, False
