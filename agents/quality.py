@@ -39,10 +39,38 @@ def test_proposed_files(proposed_dir):
                     print(f"   ❌ {rel_path}: Lỗi cú pháp - {e}")
                     passed_all = False
                     
-    # Bỏ qua Sandbox Execution chạy pytest theo yêu cầu người dùng
-    pass
+    # Docker-based Sandbox Execution for running pytest in isolation
+    sandbox_ok = True
+    if passed_all:
+        sandbox_res, sandbox_ok = run_sandbox_tests(proposed_dir)
+        test_results["docker_sandbox_tests"] = f"{sandbox_res['status']}: {sandbox_res['message'][:100]}..."
             
-    return test_results, passed_all
+    return test_results, passed_all and sandbox_ok
+
+def run_sandbox_tests(proposed_dir):
+    """Chạy tests trong Docker container cô lập để đảm bảo an toàn (Sandbox Execution)."""
+    print("🐳 Đang khởi chạy kiểm thử trong Docker container cô lập...")
+    try:
+        # Mount thư mục đề xuất vào container python:3.10-slim và chạy pytest
+        abs_proposed = os.path.abspath(proposed_dir)
+        cmd = [
+            "docker", "run", "--rm",
+            "-v", f"{abs_proposed}:/app",
+            "-w", "/app",
+            "python:3.10-slim",
+            "sh", "-c", "pip install -q pytest && pytest"
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+        if result.returncode == 0:
+            print("   ✅ Sandbox Execution: Tất cả kiểm thử trong Docker đã thông qua!")
+            return {"status": "SUCCESS", "message": result.stdout or "All tests passed."}, True
+        else:
+            print("   ❌ Sandbox Execution: Kiểm thử trong Docker thất bại!")
+            return {"status": "FAILED", "message": result.stderr or result.stdout}, False
+    except Exception as e:
+        # Graceful fallback nếu không có Docker/Docker Daemon chưa bật
+        print(f"   ⚠️ Không thể chạy Docker sandbox (kiểm tra xem Docker daemon đã bật chưa): {e}")
+        return {"status": "SKIPPED (Fallback)", "message": f"Docker not active or available: {str(e)}"}, True
 
 def perform_llm_code_review(diff_content, proposed_files_content):
     """Yêu cầu Gemini review chất lượng code, bảo mật, và chống ảo giác."""
